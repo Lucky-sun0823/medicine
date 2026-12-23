@@ -34,7 +34,7 @@ main{max-width:1120px;margin:2vh auto}nav{display:flex;flex-wrap:wrap}
 <div id="hits"></div><div id="reading">
 <div id="trail"></div>
 <aside><small id="caption"></small><small id="sourceBook"></small></aside>
-<div id="canvasMap"><div id="branches"></div></div>
+<div id="topicNote"></div><div id="canvasMap"><div id="branches"></div></div>
 <article id="catalog"></article>
 </div></section>
 <script>
@@ -57,11 +57,11 @@ findTopic.oninput=()=>{
  let q=findTopic.value.replace(/\s/g,'').toLowerCase()
  reading.hidden=!!q
  if(!q){hits.innerHTML='';renderTopic();return}
- let matches=allTopics.filter(a=>a.n.replace(/\s/g,'').toLowerCase().includes(q))
+ let matches=allTopics.filter(a=>norm(a.n+' '+(noteMap.get(a)?.[4]||'')).includes(q))
  hits.innerHTML='<small>'+matches.length+' 条匹配 · 点击定位</small>'+matches.map(a=>btn(a,esc(a.n)+'<br><small>'+pathOf(a.parent).slice(1).map(k=>esc(k.n)).join(' › ')+'</small>')).join('')
 }
 function renderTopic(){
- let a=focusTopic,b=a.book
+ let a=focusTopic,b=a.book;topicNote.innerHTML=showNote(a)
  shelf.value=b?.id??0
  backUp.disabled=!a.parent
  trail.innerHTML=pathOf(a).map(k=>btn(k)).join(' › ')
@@ -94,23 +94,49 @@ new ResizeObserver(connect).observe(branches)
 </style>
 <section id="outline"><input type=search id="query" placeholder="搜索教材、章节或知识点" oninput="draw()"><aside><small id="count"></small><div><button onclick="toggleAll(true)">全部展开</button><button onclick="toggleAll(false)">全部折叠</button></div></aside><article id="tree"></article></section></main><script>
 let t=4
-const data=[
+const notes=[
 ['系统解剖学','大一','心血管系统','心脏','心脏瓣膜','瓣膜在两侧压力差的作用下开放或关闭。','房室瓣位于心房和心室之间。主动脉瓣和肺动脉瓣位于相应心室的出口。'],
 ['生理学','大二','心血管系统','血液循环','心动周期','心脏完成一次收缩和舒张，称为一个心动周期。','以左心室为例，二尖瓣关闭后，主动脉瓣尚未开放。此时两瓣均关闭，室内压迅速升高，容积基本不变，这就是等容收缩期。'],
 ['生理学','大二','呼吸系统','呼吸','肺通气','肺通气是肺与外界环境之间的气体交换过程。','平静吸气时，膈肌收缩下降，胸腔容积增大，肺随之扩张，肺内压低于大气压，空气进入肺。'],
 ['诊断学','大三','心血管系统','心脏检查','心音','听诊时可以借助第一心音和第二心音判断心室收缩期与舒张期。','第一心音与房室瓣关闭等因素有关，标志心室收缩开始。第二心音与半月瓣关闭有关，标志心室舒张开始。']]
+const years=['大一','大二','大三','大四','大五']
+const yearOf=b=>['系统解剖学','组织学与胚胎学','医学细胞生物学'].includes(b.n)?0:['病理学','病理生理学','药理学'].includes(b.n)?2:1
+const norm=v=>v.replace(/\s/g,'').toLowerCase()
+const noteMap=new Map()
+;[['系统解剖学','二、心'],['生理学','一、心脏的泵血过程和机制'],['生理学','第一节肺通气'],['生理学','五、心音']].forEach(([book,title],i)=>{
+ const a=allTopics.find(k=>k.book?.n===book&&norm(k.n)===title)
+ if(a)noteMap.set(a,notes[i])
+})
+function showNote(k){
+ const n=noteMap.get(k)
+ return n?'<details><summary>补充笔记 · '+esc(n[4])+'</summary><p>'+esc(n[5])+'</p><p>'+esc(n[6])+'</p></details>':''
+}
+function locate(id){t=4;listMode=false;jump(allTopics[id]);draw()}
 function toggleAll(v){(t===4?catalog:tree).querySelectorAll('details').forEach(d=>d.open=v)}
 function draw(){
-tabs.innerHTML=['思维导图','教材示例','年级示例'].map((x,i)=>{let j=[4,0,1][i];return '<button class="'+(j===t?'on':'')+'" onclick="t='+j+';draw()">'+x+'</button>'}).join('')
-outline.hidden=t===4;atlas.hidden=t!==4;if(t===4){renderTopic();return}
-let q=query.value.trim(),rows=data.filter(r=>r.some(x=>x.includes(q)))
-count.textContent=rows.length+' 个知识点'
-function group(rs,keys){
-if(!keys.length)return rs.map(r=>'<p>'+r[5]+'</p><details><summary>深入理解</summary><p>'+r[6]+'</p></details>').join('')
-let [k,...rest]=keys
-return [...new Set(rs.map(r=>r[k]))].map(x=>{let a=rs.filter(r=>r[k]===x);return '<details '+(q||x==='生理学'||x==='血液循环'?'open':'')+'><summary>'+x+(k===t?'<span>'+a.length+' 项</span>':'')+'</summary>'+group(a,rest)+'</details>'}).join('')
+tabs.innerHTML=['思维导图','按教材','按年级'].map((x,i)=>{let j=[4,0,1][i];return '<button class="'+(j===t?'on':'')+'" onclick="t='+j+';draw()">'+x+'</button>'}).join('')
+outline.hidden=t===4;atlas.hidden=t!==4;if(t===4){findTopic.oninput();return}
+const q=norm(query.value)
+let total=0,hitsCount=0
+function row(k,whole=false){
+ const match=!!q&&norm(k.n+' '+(noteMap.get(k)?.[4]||'')).includes(q)
+ const children=k.c.map(x=>row(x,whole||match)).join('')
+ if(q&&!whole&&!match&&!children)return ''
+ if(match)hitsCount++
+ if(k.parent!==library)total++
+ const label=esc(k.n)+(k.p?' <small>PDF '+k.p+'</small>':'')
+ const go='<button style="color:#28745c" onclick="locate('+k.id+')">查看导图 ↗</button>'
+ if(!k.c.length)return '<div style="margin-left:17px">'+label+go+showNote(k)+'</div>'
+ return '<details '+(q&&!whole?'open':'')+'><summary>'+label+'</summary>'+go+showNote(k)+children+'</details>'
 }
-tree.innerHTML=rows.length?group(rows,t?[t,0,3,4]:[0,3,4]):'没有找到匹配内容，试试“心脏”。'
+function grade(name,i){
+ const list=books.filter(b=>yearOf(b)===i)
+ const body=list.map(b=>row(b)).join('')
+ if(q&&!body)return ''
+ return '<details '+(q?'open':'')+'><summary>'+name+' · '+list.length+' 本</summary>'+(body||'<p>暂未分配教材</p>')+'</details>'
+}
+tree.innerHTML=(t===1?years.map(grade).join(''):books.map(b=>row(b)).join(''))||'未找到匹配内容'
+count.textContent=(t===1?'参考分组，非学校课表 · ':'')+(q?hitsCount+' 条匹配':books.length+' 本教材 · '+total+' 个目录条目')
 }
 draw()
 
